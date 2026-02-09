@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Altın Hesabı</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Arial;margin:0;background:#0b0f14;color:#e8eef7}
+    .wrap{max-width:720px;margin:0 auto;padding:28px}
+    .card{background:#121a24;border:1px solid #233245;border-radius:16px;padding:22px}
+    .big{font-size:40px;font-weight:800;letter-spacing:-0.02em;margin:10px 0}
+    .muted{color:#9fb2c8}
+    .pill{display:inline-block;background:#0f253a;border:1px solid #2a4a68;color:#bfe0ff;
+      padding:6px 10px;border-radius:999px;font-size:13px}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .emoji{font-size:42px;line-height:1}
+    .btn{display:inline-block;margin-top:10px;padding:10px 12px;border-radius:12px;
+      background:#0f253a;border:1px solid #2a4a68;color:#bfe0ff;text-decoration:none}
+    code{background:#0f253a;padding:2px 6px;border-radius:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="row">
+        <div class="emoji">🪙</div>
+        <div>
+          <div class="pill" id="subtitle">—</div>
+          <div class="muted">Her açılışta NosyAPI’den güncel gram altın fiyatını çeker.</div>
+        </div>
+      </div>
+
+      <div class="big" id="total">—</div>
+      <div class="muted" id="detail">—</div>
+      <div class="muted" id="freshness">—</div>
+
+      <hr style="border:none;border-top:1px solid #233245;margin:18px 0">
+
+      <div class="muted" id="joke">“Bilgi amaçlıdır. Psikolojik hasar kullanıcıya aittir.” 🙂</div>
+      <a class="btn" href="#" id="refresh">Yenile</a>
+    </div>
+  </div>
+
+<script>
+  // Linkten gramı oku: ?g=468
+  const params = new URLSearchParams(location.search);
+  const grams = Number(params.get("g") || "468");
+
+  // NosyAPI key
+  const API_KEY = "BURAYA_NOSYAPI_KEY";
+
+  // NosyAPI: economy/currency/exchange-rate  (code ve type parametreleri dokümantasyonda var)
+  // code=gram-altin, type=gold  :contentReference[oaicite:1]{index=1}
+  const base = "https://www.nosyapi.com/apiv2/service/economy/currency/exchange-rate";
+  const url = `${base}?code=gram-altin&type=gold&_t=${Date.now()}`; // cache-bust
+
+  const tl0 = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY", maximumFractionDigits:0 });
+  const tl2 = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY", maximumFractionDigits:2 });
+
+  function pickPrice(item){
+    // Dokümanda USD için buying/selling/latest alanları örnekleniyor. :contentReference[oaicite:2]{index=2}
+    const candidates = [item?.latest, item?.selling, item?.buying, item?.rate, item?.price];
+    for (const v of candidates) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return null;
+  }
+
+  async function fetchAndRender(){
+    document.getElementById("subtitle").textContent = `${grams} gram altın bugün kaç TL?`;
+
+    const r = await fetch(url, {
+      cache: "no-store",
+      headers: {
+        // Dokümana göre header ile anahtar gönderebilirsin: X-NSYP. :contentReference[oaicite:3]{index=3}
+        "X-NSYP": API_KEY
+      }
+    });
+    if(!r.ok) throw new Error("API yanıt vermedi: " + r.status);
+
+    const j = await r.json();
+
+    const item = (j.data && Array.isArray(j.data)) ? j.data[0] : j.data;
+    const gramPrice = pickPrice(item);
+    if(!gramPrice) {
+      console.log("API ham yanıt:", j);
+      throw new Error("Gram fiyatı okunamadı (Console'da ham yanıt var).");
+    }
+
+    const total = grams * gramPrice;
+
+    document.getElementById("total").textContent = tl0.format(total);
+    document.getElementById("detail").textContent = `Gram: ${tl2.format(gramPrice)}  •  Hesap: ${grams} × gram`;
+
+    // Güncellik göstergesi: lastupdate (varsa) + systemTime (varsa)
+    const lastupdate = item?.lastupdate ? String(item.lastupdate) : null;
+    const systemTime = j?.systemTime ? String(j.systemTime) : null;
+
+    let f = "Güncelleme: ";
+    if (lastupdate) f += `<code>${lastupdate}</code>`;
+    if (systemTime) f += (lastupdate ? " • " : "") + `systemTime: <code>${systemTime}</code>`;
+    if (!lastupdate && !systemTime) f += "API yanıtında zaman bilgisi yok.";
+
+    document.getElementById("freshness").innerHTML = f;
+
+    document.getElementById("joke").textContent =
+      "Not: Bu sayfa her tıklandığında güncellenir. Sen de güncellenirsin. 🙂";
+  }
+
+  document.getElementById("refresh").addEventListener("click", (e)=>{
+    e.preventDefault();
+    fetchAndRender();
+  });
+
+  fetchAndRender().catch(err=>{
+    document.getElementById("total").textContent = "Hesaplanamadı";
+    document.getElementById("detail").textContent = err.message;
+    document.getElementById("freshness").textContent = "";
+  });
+</script>
+</body>
+</html>
